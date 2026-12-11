@@ -1,0 +1,23 @@
+[project]
+name = "filingsiq"
+version = "0.1.0"
+description = "Structured NSE filings and annual-report analysis"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "pydantic>=2.11,<3",
+    "python-dotenv>=1.1,<2",
+    "requests>=2.32,<3",
+    "tzdata>=2025.2; sys_platform == 'win32'",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4,<9",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
