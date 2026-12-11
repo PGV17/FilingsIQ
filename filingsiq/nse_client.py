@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import requests
 from pydantic import BaseModel, ConfigDict, Field
 
-from zentrum.config import Settings
+from filingsiq.config import Settings
 
 logger = logging.getLogger(__name__)
 

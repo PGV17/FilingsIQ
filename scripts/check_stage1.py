@@ -6,9 +6,9 @@ import argparse
 import logging
 import sys
 
-from zentrum.config import Settings
-from zentrum.filtering import desc_counts, filter_order_filings
-from zentrum.nse_client import NSEClient, NSEError, parse_nse_date
+from filingsiq.config import Settings
+from filingsiq.filtering import desc_counts, filter_order_filings
+from filingsiq.nse_client import NSEClient, NSEError, parse_nse_date
 
 
 def _truncate(value: str, length: int) -> str:

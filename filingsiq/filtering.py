@@ -7,8 +7,8 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from zentrum.config import Settings
-from zentrum.nse_client import Announcement
+from filingsiq.config import Settings
+from filingsiq.nse_client import Announcement
 
 
 def _normalize(value: str) -> str:
