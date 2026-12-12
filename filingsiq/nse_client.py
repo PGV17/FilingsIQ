@@ -7,11 +7,15 @@ client rather than creating their own requests sessions.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import requests
@@ -72,6 +76,10 @@ class NSEAccessError(NSEHTTPError):
     """NSE rejected the request even after refreshing browser cookies."""
 
 
+class NSEDownloadError(NSEError):
+    """An NSE attachment could not be downloaded safely."""
+
+
 class Announcement(BaseModel):
     """A parsed NSE corporate announcement."""
 
@@ -88,6 +96,16 @@ class Announcement(BaseModel):
     pdf_url: str = Field(default="", description="NSE attchmntFile URL")
     filed_at: datetime = Field(description="Timezone-aware announcement time")
     has_xbrl: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class DownloadedFile:
+    """A successfully streamed NSE attachment."""
+
+    path: Path
+    content_type: str | None
+    size_bytes: int
+    final_url: str
 
 
 def parse_nse_date(value: str | date, field_name: str = "date") -> date:
@@ -299,6 +317,7 @@ class NSEClient:
         *,
         params: dict[str, str] | None = None,
         allow_cookie_refresh: bool = True,
+        stream: bool = False,
     ) -> requests.Response:
         """Perform a paced GET with backoff and at most one cookie refresh."""
         auth_refreshed = False
@@ -312,6 +331,7 @@ class NSEClient:
                     params=params,
                     timeout=self.settings.nse_timeout_seconds,
                     allow_redirects=True,
+                    stream=stream,
                 )
             except requests.RequestException as exc:
                 if attempt >= self.settings.nse_max_retries:
@@ -465,3 +485,95 @@ class NSEClient:
 
         logger.info("NSE returned %d announcement(s)", len(announcements))
         return announcements
+
+    def download_file(
+        self,
+        url: str,
+        destination: Path,
+        *,
+        max_bytes: int | None = None,
+    ) -> DownloadedFile:
+        """Stream an NSE attachment to disk using the shared browser session.
+
+        Downloads are written to a temporary sibling and only moved into place
+        after a complete transfer. HTTP status retries are handled by
+        ``_request``; interrupted streams are retried here.
+        """
+        parsed = urlparse(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise NSEDownloadError(
+                f"Attachment URL must be an absolute HTTP(S) URL, got {url!r}"
+            )
+
+        limit = max_bytes or self.settings.max_download_bytes
+        destination = destination.resolve()
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        partial = destination.with_name(f"{destination.name}.part")
+        attempt = 0
+
+        while True:
+            response: requests.Response | None = None
+            partial.unlink(missing_ok=True)
+            try:
+                response = self._request(url, stream=True)
+                content_type = response.headers.get("Content-Type")
+                declared_length = response.headers.get("Content-Length", "")
+                if declared_length:
+                    try:
+                        if int(declared_length) > limit:
+                            raise NSEDownloadError(
+                                "Attachment declares a size larger than "
+                                f"{limit} bytes: {declared_length} bytes"
+                            )
+                    except ValueError:
+                        pass
+
+                total = 0
+                with partial.open("wb") as handle:
+                    for chunk in response.iter_content(chunk_size=64 * 1024):
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > limit:
+                            raise NSEDownloadError(
+                                f"Attachment exceeded the {limit}-byte limit"
+                            )
+                        handle.write(chunk)
+
+                if total == 0:
+                    raise NSEDownloadError("Attachment response was empty")
+
+                os.replace(partial, destination)
+                logger.info(
+                    "Downloaded NSE attachment %s (%d bytes, %s)",
+                    destination.name,
+                    total,
+                    content_type or "unknown Content-Type",
+                )
+                return DownloadedFile(
+                    path=destination,
+                    content_type=content_type,
+                    size_bytes=total,
+                    final_url=response.url,
+                )
+            except NSEDownloadError:
+                partial.unlink(missing_ok=True)
+                raise
+            except (requests.RequestException, OSError) as exc:
+                partial.unlink(missing_ok=True)
+                if attempt >= self.settings.nse_max_retries:
+                    raise NSEDownloadError(
+                        "Attachment download failed after "
+                        f"{attempt + 1} attempt(s): {exc}"
+                    ) from exc
+                delay = self._retry_delay(attempt, None)
+                logger.warning(
+                    "NSE attachment stream failed (%s); retrying in %.1fs",
+                    exc,
+                    delay,
+                )
+                self._sleep(delay)
+                attempt += 1
+            finally:
+                if response is not None:
+                    response.close()

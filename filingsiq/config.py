@@ -123,6 +123,8 @@ class Settings:
     nse_max_retries: int
     nse_backoff_seconds: float
     nse_timezone: str
+    max_download_bytes: int
+    pdf_min_text_chars: int
 
     order_desc_categories: tuple[str, ...]
     order_keywords: tuple[str, ...]
@@ -185,6 +187,12 @@ class Settings:
                 "NSE_BACKOFF_SECONDS", 1.0, minimum=0.1
             ),
             nse_timezone=_env_text("NSE_TIMEZONE", "Asia/Kolkata"),
+            max_download_bytes=_env_int(
+                "MAX_DOWNLOAD_BYTES", 100 * 1024 * 1024, minimum=1
+            ),
+            pdf_min_text_chars=_env_int(
+                "PDF_MIN_TEXT_CHARS", 200, minimum=1
+            ),
             order_desc_categories=filing_categories,
             order_keywords=order_keywords,
             embedding_model=_env_text(

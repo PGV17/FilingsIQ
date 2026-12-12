@@ -2,9 +2,9 @@
 
 Turn NSE India corporate filings into structured, evidence-linked data and grounded financial analysis. The project is being built in ten verified stages using free tools: Gemini's free tier, local embeddings, SQLite, and a local vector store.
 
-> **Status:** Stage 1 of 10 complete. The repository currently contains the NSE ingestion and filtering foundation. The API, LLM extraction, database, and annual-report RAG stages are not implemented yet.
+> **Status:** Stage 2 of 10 complete. The repository currently contains the NSE ingestion, filtering, PDF cache, and text-extraction foundation. The API, LLM extraction, database, and annual-report RAG stages are not implemented yet.
 
-## Implemented in Stage 1
+## Implemented so far
 
 - Python 3.12 project managed with `uv`.
 - Central configuration loaded from `.env`.
@@ -17,6 +17,10 @@ Turn NSE India corporate filings into structured, evidence-linked data and groun
   - clear errors when the undocumented endpoint shape changes.
 - Configurable order-related filtering by NSE `desc` category or `attchmntText` keyword.
 - A diagnostic command that prints the day's distinct `desc` values and retained filings.
+- Streamed, cached NSE attachment downloads under `data/filings/`.
+- PDF validation by extension, `Content-Type`, size, and `%PDF` signature.
+- PyMuPDF text extraction with pdfplumber fallback.
+- Raw extracted text saved beside each PDF and scanned-PDF detection using a configurable minimum character count.
 
 ## Setup
 
@@ -42,6 +46,14 @@ The output includes:
 - the matching category or keyword for each retained filing;
 - a final `fetched / filtered / excluded` summary.
 
+## Verify Stage 2
+
+```powershell
+uv run python -m scripts.check_stage2 --date 11-12-2026
+```
+
+The command fetches and filters the day's announcements, then downloads and extracts each retained attachment. It reports downloaded, cached, and failed PDFs plus extracted, scanned, and failed text results. Run it twice to verify that cached PDFs are not downloaded again.
+
 ## Order-filter configuration
 
 `ORDER_DESC_CATEGORIES` and `ORDER_KEYWORDS` in `.env` are pipe-separated. Pipe separators allow category names to contain commas.
@@ -51,8 +63,9 @@ The default keyword set intentionally follows the project specification. NSE tex
 ## Current limitations
 
 - NSE endpoints are undocumented and may change without notice.
-- Stage 1 uses keyword/category filtering only; PDF validation and LLM extraction come in later stages.
-- No tests, API, storage, or annual-report ingestion are present yet.
+- Filtering is keyword/category-based; LLM extraction comes in a later stage.
+- No database, API, tests, or annual-report ingestion are present yet.
+- The default keyword `order` can retain regulatory/tribunal orders and generic phrases such as `in order to`.
 - This project reports facts and analysis, not investment advice.
 
 ## Free-tier privacy notice
@@ -62,7 +75,7 @@ Gemini's free tier may use submitted inputs to improve Google's products. Only p
 ## Roadmap
 
 1. Configuration, NSE client, filtering — complete
-2. PDF storage and text extraction
+2. PDF storage and text extraction — complete
 3. Gemini extraction and SQLite storage
 4. Pipeline CLI
 5. Daily filing QA without RAG
