@@ -114,6 +114,9 @@ class Settings:
     qa_model: str
     llm_requests_per_minute: int
     llm_max_tool_iterations: int
+    llm_max_retries: int
+    llm_backoff_seconds: float
+    llm_timeout_seconds: float
 
     nse_announcements_url: str
     nse_announcements_page_url: str
@@ -156,14 +159,21 @@ class Settings:
             chroma_dir=data_dir / "chroma",
             gemini_api_key=api_key,
             extraction_model=_env_text(
-                "EXTRACTION_MODEL", "gemini-2.5-flash"
+                "EXTRACTION_MODEL", "gemini-3.5-flash-lite"
             ),
-            qa_model=_env_text("QA_MODEL", "gemini-2.5-flash"),
+            qa_model=_env_text("QA_MODEL", "gemini-3.5-flash-lite"),
             llm_requests_per_minute=_env_int(
                 "LLM_REQUESTS_PER_MINUTE", 8, minimum=1
             ),
             llm_max_tool_iterations=_env_int(
                 "LLM_MAX_TOOL_ITERATIONS", 5, minimum=1
+            ),
+            llm_max_retries=_env_int("LLM_MAX_RETRIES", 4, minimum=0),
+            llm_backoff_seconds=_env_float(
+                "LLM_BACKOFF_SECONDS", 2.0, minimum=0.1
+            ),
+            llm_timeout_seconds=_env_float(
+                "LLM_TIMEOUT_SECONDS", 120.0, minimum=1.0
             ),
             nse_announcements_url=_env_text(
                 "NSE_ANNOUNCEMENTS_URL",
