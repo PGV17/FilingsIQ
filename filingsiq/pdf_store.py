@@ -48,6 +48,7 @@ class FilingDocument:
     extraction_method: str | None
     is_scanned: bool
     error: str | None
+    terminal: bool = False
 
     @property
     def failed(self) -> bool:
@@ -157,6 +158,7 @@ class PDFStore:
         pages: int | None = None,
         text_chars: int = 0,
         extraction_method: str | None = None,
+        terminal: bool = False,
     ) -> FilingDocument:
         logger.warning(
             "Filing %s (%s) failed: %s", filing.seq_id, filing.symbol, reason
@@ -174,6 +176,7 @@ class PDFStore:
             extraction_method=extraction_method,
             is_scanned=False,
             error=reason,
+            terminal=terminal,
         )
 
     def process(
@@ -181,7 +184,11 @@ class PDFStore:
     ) -> FilingDocument:
         """Download (or reuse) a PDF and extract its text."""
         if not filing.pdf_url:
-            return self._failure(filing, "Announcement has no attachment URL")
+            return self._failure(
+                filing,
+                "Announcement has no attachment URL",
+                terminal=True,
+            )
 
         url_suffix = Path(urlsplit(filing.pdf_url).path).suffix.casefold()
         if url_suffix != ".pdf":
@@ -189,6 +196,7 @@ class PDFStore:
                 filing,
                 "Attachment URL does not have a .pdf extension: "
                 f"{filing.pdf_url}",
+                terminal=True,
             )
 
         pdf_path = self.pdf_path(filing)

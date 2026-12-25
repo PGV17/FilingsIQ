@@ -36,6 +36,27 @@ class OrderMatch:
     reasons: tuple[str, ...]
 
 
+_NON_ORDER_DESC_MARKERS: tuple[str, ...] = (
+    "orders passed",
+    "order passed",
+    "action(s) initiated",
+    "action(s) taken",
+    "litigation",
+    "penalty",
+    "show cause",
+    "sebi",
+    "gst",
+    "income tax",
+    "tax order",
+    "regulatory",
+    "insolvency",
+    "nclt",
+    "arbitration",
+    "court",
+    "credit rating",
+)
+
+
 def is_order_filing(
     filing: Announcement, settings: Settings
 ) -> tuple[bool, tuple[str, ...]]:
@@ -46,11 +67,20 @@ def is_order_filing(
         _normalize(category): category
         for category in settings.order_desc_categories
     }
-    matched_category = category_lookup.get(_normalize(filing.desc))
+    normalized_desc = _normalize(filing.desc)
+    matched_category = category_lookup.get(normalized_desc)
     if matched_category is not None:
         reasons.append(f"category: {matched_category}")
 
     attachment_text = _normalize(filing.attachment_text)
+    if matched_category is None and any(
+        marker in normalized_desc for marker in _NON_ORDER_DESC_MARKERS
+    ):
+        # Regulatory/legal notices often say "order(s) passed" without being
+        # commercial orders. Skip keyword routing for those descriptions to
+        # avoid spending Gemini quota on obvious false positives.
+        return False, tuple(reasons)
+
     for keyword in settings.order_keywords:
         if not _normalize(keyword):
             continue
@@ -70,6 +100,63 @@ def filter_order_filings(
         if keep:
             matches.append(OrderMatch(filing=filing, reasons=reasons))
     return matches
+
+
+_TAG_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("board_meeting", ("board meeting", "board of directors")),
+    ("financial_results", ("financial result", "results", "quarterly")),
+    ("dividend", ("dividend", "buyback", "bonus issue", "stock split")),
+    ("trading_window", ("trading window", "insider")),
+    ("annual_report", ("annual report",)),
+    ("investor_meet", ("investor", "analyst", "conference call")),
+    ("fund_raise", ("fund raising", "qualified institutional", "qip", "rights issue")),
+    ("credit_rating", ("credit rating", "rating action")),
+    ("allotment", ("allotment", "esop", "sweat equity")),
+    (
+        "agm_egm",
+        ("annual general meeting", "extraordinary general meeting", "agm", "egm"),
+    ),
+    (
+        "regulatory",
+        (
+            "penalty",
+            "show cause",
+            "sebi",
+            "income tax",
+            "gst",
+            "tax order",
+            "litigation",
+            "orders passed",
+            "insolvency",
+        ),
+    ),
+)
+
+
+def classify_filing(
+    filing: Announcement, settings: Settings
+) -> tuple[bool, tuple[str, ...]]:
+    """Return whether the filing is an order candidate and local topic tags.
+
+    Filtering no longer discards announcements. The order flag is a routing
+    hint used to decide which filings receive automatic Gemini extraction.
+    """
+    is_order, order_reasons = is_order_filing(filing, settings)
+    tags: list[str] = []
+    if is_order:
+        tags.append("order")
+    category_text = f"{filing.desc} {filing.attachment_text}".casefold()
+    for tag, needles in _TAG_RULES:
+        if any(needle in category_text for needle in needles):
+            tags.append(tag)
+    if not tags:
+        tags.append("other")
+    for reason in order_reasons:
+        if reason.startswith("category:"):
+            tags.append("order_category")
+        elif reason.startswith("keyword:"):
+            tags.append("order_keyword")
+    return is_order, tuple(dict.fromkeys(tags))
 
 
 def desc_counts(filings: Iterable[Announcement]) -> list[tuple[str, int]]:

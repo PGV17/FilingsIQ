@@ -18,7 +18,6 @@ import logging
 import math
 import threading
 import time
-from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -29,6 +28,7 @@ from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
 
 from filingsiq.config import Settings
+from filingsiq.coordination import llm_rate_limiter
 
 logger = logging.getLogger(__name__)
 
@@ -45,38 +45,6 @@ class LLMDailyQuotaExceeded(LLMError):
 
 class LLMResponseError(LLMError):
     """The model returned content that could not be validated."""
-
-
-class _RateLimiter:
-    """Sliding-window limiter for sequential Gemini requests."""
-
-    def __init__(
-        self,
-        requests_per_minute: int,
-        *,
-        sleep: Callable[[float], None],
-        monotonic: Callable[[], float],
-    ) -> None:
-        self.requests_per_minute = requests_per_minute
-        self._sleep = sleep
-        self._monotonic = monotonic
-        self._calls: deque[float] = deque()
-        self._lock = threading.Lock()
-
-    def wait(self) -> None:
-        with self._lock:
-            while True:
-                now = self._monotonic()
-                while self._calls and now - self._calls[0] >= 60.0:
-                    self._calls.popleft()
-                if len(self._calls) < self.requests_per_minute:
-                    self._calls.append(now)
-                    return
-                wait_seconds = max(0.01, 60.0 - (now - self._calls[0]))
-                logger.info(
-                    "Gemini rate limit reached; waiting %.1fs", wait_seconds
-                )
-                self._sleep(wait_seconds)
 
 
 def _approx_tokens_text(text: str) -> int:
@@ -128,11 +96,7 @@ class _GeminiLLM:
         self.settings = settings
         self.settings.llm_cache_dir.mkdir(parents=True, exist_ok=True)
         self._sleep = sleep
-        self._limiter = _RateLimiter(
-            settings.llm_requests_per_minute,
-            sleep=sleep,
-            monotonic=monotonic,
-        )
+        self._limiter = llm_rate_limiter(settings)
         if client is None:
             http_options = types.HttpOptions(
                 timeout=int(settings.llm_timeout_seconds * 1000),

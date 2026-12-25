@@ -132,6 +132,18 @@ class Settings:
     order_desc_categories: tuple[str, ...]
     order_keywords: tuple[str, ...]
 
+    # Event/coordination settings (Kafka + Redis).
+    kafka_bootstrap_servers: str | None
+    kafka_client_id: str
+    kafka_partitions: int
+    redis_url: str | None
+    redis_key_prefix: str
+    watch_interval_seconds: int
+    nse_requests_per_minute: int
+    extraction_lock_ttl_seconds: int
+    retry_max_attempts: int
+    retry_base_seconds: float
+
     embedding_model: str
     retrieval_vector_candidates: int
     retrieval_fts_candidates: int
@@ -139,6 +151,8 @@ class Settings:
     rrf_k: int
     cross_encoder_enabled: bool
     cross_encoder_model: str
+    report_chunk_size: int
+    report_chunk_overlap: int
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -205,6 +219,25 @@ class Settings:
             ),
             order_desc_categories=filing_categories,
             order_keywords=order_keywords,
+            kafka_bootstrap_servers=_env_text("KAFKA_BOOTSTRAP_SERVERS")
+            or None,
+            kafka_client_id=_env_text("KAFKA_CLIENT_ID", "filingsiq"),
+            kafka_partitions=_env_int("KAFKA_PARTITIONS", 6, minimum=1),
+            redis_url=_env_text("REDIS_URL") or None,
+            redis_key_prefix=_env_text("REDIS_KEY_PREFIX", "filingsiq"),
+            watch_interval_seconds=_env_int(
+                "WATCH_INTERVAL_SECONDS", 180, minimum=10
+            ),
+            nse_requests_per_minute=_env_int(
+                "NSE_REQUESTS_PER_MINUTE", 120, minimum=1
+            ),
+            extraction_lock_ttl_seconds=_env_int(
+                "EXTRACTION_LOCK_TTL_SECONDS", 900, minimum=30
+            ),
+            retry_max_attempts=_env_int("RETRY_MAX_ATTEMPTS", 5, minimum=1),
+            retry_base_seconds=_env_float(
+                "RETRY_BASE_SECONDS", 5.0, minimum=0.1
+            ),
             embedding_model=_env_text(
                 "EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"
             ),
@@ -223,6 +256,12 @@ class Settings:
                 "CROSS_ENCODER_MODEL",
                 "cross-encoder/ms-marco-MiniLM-L-6-v2",
             ),
+            report_chunk_size=_env_int(
+                "REPORT_CHUNK_SIZE", 1200, minimum=200
+            ),
+            report_chunk_overlap=_env_int(
+                "REPORT_CHUNK_OVERLAP", 200, minimum=0
+            ),
         )
 
     def require_gemini_api_key(self) -> str:
@@ -233,3 +272,19 @@ class Settings:
                 "add a Gemini API key."
             )
         return self.gemini_api_key
+
+    def require_kafka(self) -> str:
+        if not self.kafka_bootstrap_servers:
+            raise RuntimeError(
+                "KAFKA_BOOTSTRAP_SERVERS is not set. Add it to .env "
+                "(for example localhost:29092)."
+            )
+        return self.kafka_bootstrap_servers
+
+    def require_redis(self) -> str:
+        if not self.redis_url:
+            raise RuntimeError(
+                "REDIS_URL is not set. Add it to .env "
+                "(for example redis://localhost:6379/0)."
+            )
+        return self.redis_url

@@ -1,0 +1,103 @@
+x-app: &app
+  build: .
+  image: filingsiq:local
+  profiles: ["app"]
+  restart: unless-stopped
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    DATA_DIR: /app/data
+    KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    REDIS_URL: redis://redis:6379/0
+  volumes:
+    - app_data:/app/data
+  depends_on:
+    kafka:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: filingsiq-kafka
+    ports:
+      - "127.0.0.1:29092:29092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 6
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    container_name: filingsiq-redis
+    ports:
+      - "127.0.0.1:6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  api:
+    <<: *app
+    container_name: filingsiq-api
+    command: ["python", "-m", "filingsiq", "api", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  watcher:
+    <<: *app
+    container_name: filingsiq-watcher
+    command: ["python", "-m", "filingsiq", "watch"]
+
+  pdf-worker:
+    <<: *app
+    container_name: filingsiq-pdf-worker
+    command: ["python", "-m", "filingsiq", "worker", "pdf"]
+
+  extract-worker:
+    <<: *app
+    container_name: filingsiq-extract-worker
+    command: ["python", "-m", "filingsiq", "worker", "extract"]
+
+  store-worker:
+    <<: *app
+    container_name: filingsiq-store-worker
+    command: ["python", "-m", "filingsiq", "worker", "store"]
+
+  alert-worker:
+    <<: *app
+    container_name: filingsiq-alert-worker
+    command: ["python", "-m", "filingsiq", "worker", "alerts"]
+
+  retry-worker:
+    <<: *app
+    container_name: filingsiq-retry-worker
+    command: ["python", "-m", "filingsiq", "worker", "retry"]
+
+volumes:
+  app_data:
+  kafka_data:
+  redis_data:
